@@ -1,0 +1,10 @@
+# Allow all search engines to crawl the site
+User-agent: *
+Allow: /
+
+# Specify sitemap location
+Sitemap: https://rmpro-films.co.za/sitemap.xml
+
+# Disallow crawling of certain paths if needed
+# Disallow: /admin/
+# Disallow: /private/
