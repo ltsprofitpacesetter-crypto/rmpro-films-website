@@ -52,24 +52,64 @@ const observer = new IntersectionObserver(function(entries) {
     });
 }, observerOptions);
 
-document.querySelectorAll('.pricing-card, .term-block').forEach(card => {
-    card.style.opacity = '0';
-    card.style.transform = 'translateY(20px)';
-    card.style.transition = 'opacity 0.6s ease, transform 0.6s ease';
-    observer.observe(card);
+document.querySelectorAll('.pricing-card, .term-block').forEach(el => {
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(20px)';
+    el.style.transition = 'opacity 0.6s ease, transform 0.6s ease';
+    observer.observe(el);
 });
 
 
 // ============================================
-// REVIEWS FUNCTIONALITY
+// REVIEWS FUNCTIONALITY WITH SUPABASE
 // ============================================
 
-// Load reviews from localStorage
-function loadReviews() {
-    const reviews = JSON.parse(localStorage.getItem('rmproFilmsReviews')) || [];
-    const reviewsGrid = document.getElementById('reviewsGrid');
+// Supabase Configuration
+const SUPABASE_URL = 'https://sunugyhzaubysjojmfsk.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN1bnVneWh6YXVieXNqb2ptZnNrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ5ODg3MjAsImV4cCI6MjA5MDU2NDcyMH0.8Yd0GzLqNGKnFJCnKQp8xZQJPpLhXVqMqLhXVqMqLhQ';
+
+// Initialize Supabase client
+const supabase = {
+    url: SUPABASE_URL,
+    key: SUPABASE_ANON_KEY,
     
-    if (reviews.length === 0) {
+    async query(method, endpoint, data = null) {
+        const url = `${this.url}/rest/v1${endpoint}`;
+        const options = {
+            method,
+            headers: {
+                'apikey': this.key,
+                'Authorization': `Bearer ${this.key}`,
+                'Content-Type': 'application/json',
+                'Prefer': 'return=representation'
+            }
+        };
+        
+        if (data) {
+            options.body = JSON.stringify(data);
+        }
+        
+        try {
+            const response = await fetch(url, options);
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return await response.json();
+        } catch (error) {
+            console.error('Supabase error:', error);
+            return null;
+        }
+    }
+};
+
+// Load reviews from Supabase
+async function loadReviews() {
+    const reviewsGrid = document.getElementById('reviewsGrid');
+    reviewsGrid.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: var(--text-light); padding: 2rem;">Loading reviews...</p>';
+    
+    const reviews = await supabase.query('GET', '/reviews?order=created_at.desc&limit=50');
+    
+    if (!reviews || reviews.length === 0) {
         reviewsGrid.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: var(--text-light); padding: 2rem;">No reviews yet. Be the first to share your experience!</p>';
         return;
     }
@@ -81,7 +121,7 @@ function loadReviews() {
                 <span class="review-rating">${'★'.repeat(review.rating)}${'☆'.repeat(5 - review.rating)}</span>
             </div>
             <div class="review-service"><strong>Service:</strong> ${escapeHtml(review.service)}</div>
-            <p class="review-text">${escapeHtml(review.review)}</p>
+            <p class="review-text">${escapeHtml(review.review_text)}</p>
         </div>
     `).join('');
 }
@@ -96,44 +136,46 @@ function escapeHtml(text) {
 // Handle review form submission
 const reviewForm = document.getElementById('reviewForm');
 if (reviewForm) {
-    reviewForm.addEventListener('submit', function(e) {
+    reviewForm.addEventListener('submit', async function(e) {
         e.preventDefault();
+        
+        const submitButton = reviewForm.querySelector('button[type="submit"]');
+        const originalText = submitButton.textContent;
+        submitButton.textContent = 'Submitting...';
+        submitButton.disabled = true;
         
         const formData = {
             name: document.getElementById('reviewName').value,
             email: document.getElementById('reviewEmail').value,
             service: document.getElementById('reviewService').value,
             rating: parseInt(document.querySelector('input[name="rating"]:checked').value),
-            review: document.getElementById('reviewText').value,
-            date: new Date().toLocaleDateString()
+            review_text: document.getElementById('reviewText').value
         };
         
-        // Get existing reviews
-        let reviews = JSON.parse(localStorage.getItem('rmproFilmsReviews')) || [];
+        // Submit to Supabase
+        const result = await supabase.query('POST', '/reviews', formData);
         
-        // Add new review
-        reviews.unshift(formData);
+        if (result) {
+            // Show success message
+            const successMessage = document.getElementById('successMessage');
+            successMessage.style.display = 'flex';
+            
+            // Reset form
+            reviewForm.reset();
+            
+            // Reload reviews display
+            await loadReviews();
+            
+            // Hide success message after 5 seconds
+            setTimeout(() => {
+                successMessage.style.display = 'none';
+            }, 5000);
+        } else {
+            alert('Error submitting review. Please try again.');
+        }
         
-        // Keep only last 50 reviews
-        reviews = reviews.slice(0, 50);
-        
-        // Save to localStorage
-        localStorage.setItem('rmproFilmsReviews', JSON.stringify(reviews));
-        
-        // Show success message
-        const successMessage = document.getElementById('successMessage');
-        successMessage.style.display = 'flex';
-        
-        // Reset form
-        reviewForm.reset();
-        
-        // Reload reviews display
-        loadReviews();
-        
-        // Hide success message after 5 seconds
-        setTimeout(() => {
-            successMessage.style.display = 'none';
-        }, 5000);
+        submitButton.textContent = originalText;
+        submitButton.disabled = false;
     });
 }
 
